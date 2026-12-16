@@ -1,0 +1,132 @@
+# The benchmark job on every CPU core: the file is split into one part per
+# core (whole records each), each part is totalled by a process of its
+# own, and the parts' totals are added. Same totals as totals.bx.
+#
+#   binx build totals_cores.bx -o totals_cores && ./totals_cores cobol_benchmark.dat
+
+import cobol
+import fs
+import os
+
+# The totals of one part of the file; `problem` is "" unless it failed.
+type Part {
+  records: Int
+  cents: Int
+  negative: Int
+  tx_count: Int
+  type_a: Int
+  problem: String
+}
+
+# The copybook, as the COBOL program has it.
+fn layout() -> cobol.Layout! {
+  let lines = [
+    "01  CUSTOMER-RECORD.",
+    "    05  CUST-ID        PIC X(10).",
+    "    05  BALANCE        PIC S9(13)V99 COMP-3.",
+    "    05  TX-COUNT       PIC S9(9)   COMP.",
+    "    05  REC-TYPE       PIC X.",
+    "    05  PAYLOAD        PIC X(77).",
+  ]
+  cobol.copybook(lines.join("\n"))
+}
+
+# Totals the records from byte `from` to byte `to` of the file.
+fn count(path: String, from: Int, to: Int) -> Part! {
+  let l = layout()?
+  let balance = l.field("BALANCE")?
+  let tx = l.field("TX-COUNT")?
+  let kind = l.field("REC-TYPE")?
+  let size = l.size
+  let bal_at = balance.offset
+  let bal_size = balance.size
+  let tx_at = tx.offset
+  let tx_size = tx.size
+  let kind_at = kind.offset
+  let a = cobol.ebcdic_byte(65)
+  var records = 0
+  var cents = 0
+  var negative = 0
+  var tx_count = 0
+  var type_a = 0
+  let f = fs.open(path)?
+  f.seek(from)?
+  var left = to - from
+  while left > 0 {
+    let want = left < size * 1000 ? left : size * 1000
+    let b = match f.read_block(want)? {
+      some(b) -> b
+      none -> break
+    }
+    left -= b.len()
+    var at = 0
+    while at + size <= b.len() {
+      let c = cobol.packed(b, at + bal_at, bal_size)
+      cents += c
+      if c < 0 {
+        negative++
+      }
+      tx_count += cobol.binary(b, at + tx_at, tx_size)
+      if b.byte(at + kind_at) == a {
+        type_a++
+      }
+      records++
+      at += size
+    }
+  }
+  f.close()?
+  Part(records, cents, negative, tx_count, type_a, "")
+}
+
+fn part(path: String, from: Int, to: Int, out: Channel[Part]) {
+  match count(path, from, to) {
+    ok(p) -> out.send(p)
+    err(e) -> out.send(Part(0, 0, 0, 0, 0, e.message))
+  }
+}
+
+fn totals(path: String) -> ! {
+  let size = layout()?.size
+  let records = fs.size(path)? / size
+  let n = os.cores()
+  let per = (records + n - 1) / n
+  let out: Channel[Part] = channel()
+  for i in 0..n {
+    let first = i * per < records ? i * per : records
+    let last = (i + 1) * per < records ? (i + 1) * per : records
+    spawn part(path, first * size, last * size, out)
+  }
+  var t = Part(0, 0, 0, 0, 0, "")
+  for _ in 0..n {
+    let p = out.receive() ?? Part(0, 0, 0, 0, 0, "a part was lost")
+    if p.problem != "" {
+      return error(p.problem)
+    }
+    t.records += p.records
+    t.cents += p.cents
+    t.negative += p.negative
+    t.tx_count += p.tx_count
+    t.type_a += p.type_a
+  }
+  print("records {t.records}")
+  print("balance_cents {t.cents}")
+  print("negative {t.negative}")
+  print("tx_count {t.tx_count}")
+  print("type_a {t.type_a}")
+  print("type_b {t.records - t.type_a}")
+}
+
+fn main() {
+  let args = os.args()
+  if args.len() < 1 {
+    print("usage: totals_cores <file>")
+    os.exit(2)
+  }
+  match totals(args[0]) {
+    ok -> {}
+    err(e) -> {
+      print("error: {e.message}")
+      os.exit(1)
+    }
+  }
+}
