@@ -1,0 +1,86 @@
+# The benchmark job in BinX: read every 100-byte customer record of a
+# mainframe file (EBCDIC text, COMP-3 balance, big-endian COMP count) and
+# total it. The same job as totals.cbl in the compiler's bench/cobol.
+#
+#   binx build totals.bx -o totals && ./totals cobol_benchmark.dat
+
+import cobol
+import fs
+import os
+
+# The copybook, as the COBOL program has it.
+fn layout() -> cobol.Layout! {
+  let lines = [
+    "01  CUSTOMER-RECORD.",
+    "    05  CUST-ID        PIC X(10).",
+    "    05  BALANCE        PIC S9(13)V99 COMP-3.",
+    "    05  TX-COUNT       PIC S9(9)   COMP.",
+    "    05  REC-TYPE       PIC X.",
+    "    05  PAYLOAD        PIC X(77).",
+  ]
+  cobol.copybook(lines.join("\n"))
+}
+
+fn totals(path: String) -> ! {
+  let l = layout()?
+  let balance = l.field("BALANCE")?
+  let tx = l.field("TX-COUNT")?
+  let kind = l.field("REC-TYPE")?
+  # Plain numbers for the loop: where each field is in a record.
+  let size = l.size
+  let bal_at = balance.offset
+  let bal_size = balance.size
+  let tx_at = tx.offset
+  let tx_size = tx.size
+  let kind_at = kind.offset
+  let a = cobol.ebcdic_byte(65)
+  var records = 0
+  var cents = 0
+  var negative = 0
+  var tx_count = 0
+  var type_a = 0
+  let f = fs.open(path)?
+  # 10,000 records at a time.
+  while true {
+    let b = match f.read_block(size * 10000)? {
+      some(b) -> b
+      none -> break
+    }
+    var at = 0
+    while at + size <= b.len() {
+      let c = cobol.packed(b, at + bal_at, bal_size)
+      cents += c
+      if c < 0 {
+        negative++
+      }
+      tx_count += cobol.binary(b, at + tx_at, tx_size)
+      if b.byte(at + kind_at) == a {
+        type_a++
+      }
+      records++
+      at += size
+    }
+  }
+  f.close()?
+  print("records {records}")
+  print("balance_cents {cents}")
+  print("negative {negative}")
+  print("tx_count {tx_count}")
+  print("type_a {type_a}")
+  print("type_b {records - type_a}")
+}
+
+fn main() {
+  let args = os.args()
+  if args.len() < 1 {
+    print("usage: totals <file>")
+    os.exit(2)
+  }
+  match totals(args[0]) {
+    ok -> {}
+    err(e) -> {
+      print("error: {e.message}")
+      os.exit(1)
+    }
+  }
+}

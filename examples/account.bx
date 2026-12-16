@@ -1,0 +1,23 @@
+# Reads one mainframe record with its copybook and prints every field.
+#
+#   cd examples && binx run account.bx
+
+import cobol
+import fs
+
+fn show(copybook: String, record: String) -> ! {
+  let layout = cobol.copybook(fs.read(copybook)?)?
+  let rec = fs.read_bytes(record)?
+  print("{layout.fields.len()} fields, {layout.size} bytes")
+  for f in layout.fields {
+    let value = f.numeric ? "{cobol.number(rec, f)}" : "\"{cobol.text(rec, f)}\""
+    print("  {f.name}: {value}")
+  }
+}
+
+fn main() {
+  match show("../testdata/mixed.cpy", "../testdata/account.bin") {
+    ok -> {}
+    err(e) -> print("error: {e.message}")
+  }
+}

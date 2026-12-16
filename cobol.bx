@@ -1,0 +1,518 @@
+# cobol: mainframe data for BinX.
+#
+# Reads and writes the records COBOL programs keep on IBM mainframes, as
+# they are: text in EBCDIC (code page 037), packed decimals (COMP-3),
+# big-endian binary numbers (COMP) and zoned decimals (DISPLAY digits).
+# A copybook, the COBOL description of a record, gives each field's name
+# and place, so a program can say `cobol.number(rec, balance)`.
+#
+# Plain BinX on top of the standard library: no C code, the same checks
+# as your own code, and only the functions you call end up in your program.
+#
+# Bad data stops the program, as it does in COBOL (the mainframe's "data
+# exception", S0C7): a packed or zoned number with a digit that isn't 0-9
+# never becomes a wrong total. To check a field first, or to find which
+# record is bad, use `packed_ok` or `zoned_ok`. The messages are fixed
+# text, so the decoding functions compile to the fastest machine code.
+
+# ------------------------------------------------------------ EBCDIC
+
+# The value (0-9, a-f) of one hex digit's character.
+fn hex_value(c: Int) -> Int {
+  c <= 57 ? c - 48 : c - 87
+}
+
+# The character (its Unicode number, 0 to 255) of one EBCDIC byte. Code
+# page 037 holds exactly the first 256 Unicode characters (Latin-1), in
+# another order.
+fn ebcdic_char(b: Int) -> Int {
+  if b < 0 or b > 255 {
+    panic("not a byte: a byte is 0 to 255")
+  }
+  let t = "000102039c09867f978d8e0b0c0d0e0f101112139d8508871819928f1c1d1e1f80818283840a171b88898a8b8c050607909116939495960498999a9b14159e1a20a0e2e4e0e1e3e5e7f1a22e3c282b7c26e9eaebe8edeeefecdf21242a293bac2d2fc2c4c0c1c3c5c7d1a62c255f3e3ff8c9cacbc8cdcecfcc603a2340273d22d8616263646566676869abbbf0fdfeb1b06a6b6c6d6e6f707172aabae6b8c6a4b57e737475767778797aa1bfd0dddeae5ea3a5b7a9a7b6bcbdbe5b5dafa8b4d77b414243444546474849adf4f6f2f3f57d4a4b4c4d4e4f505152b9fbfcf9faff5cf7535455565758595ab2d4d6d2d3d530313233343536373839b3dbdcd9da9f"
+  (hex_value(t.byte(2 * b)) << 4) | hex_value(t.byte(2 * b + 1))
+}
+
+# The EBCDIC byte of a character (its Unicode number, 0 to 255).
+fn ebcdic_byte(c: Int) -> Int {
+  if c < 0 or c > 255 {
+    panic("code page 037 holds only the characters Unicode 0 to 255")
+  }
+  let t = "00010203372d2e2f1605250b0c0d0e0f101112133c3d322618193f271c1d1e1f405a7f7b5b6c507d4d5d5c4e6b604b61f0f1f2f3f4f5f6f7f8f97a5e4c7e6e6f7cc1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9bae0bbb06d79818283848586878889919293949596979899a2a3a4a5a6a7a8a9c04fd0a107202122232415061728292a2b2c090a1b30311a333435360838393a3b04143eff41aa4ab19fb26ab5bdb49a8a5fcaafbc908feafabea0b6b39dda9b8bb7b8b9ab6465626663679e687471727378757677ac69edeeebefecbf80fdfefbfcadae594445424643479c4854515253585556578c49cdcecbcfcce170dddedbdc8d8edf"
+  (hex_value(t.byte(2 * c)) << 4) | hex_value(t.byte(2 * c + 1))
+}
+
+# EBCDIC bytes as text. Every byte is a character, so this never fails.
+fn from_ebcdic(b: Bytes) -> String {
+  var out: List[Int] = []
+  for i in 0..b.len() {
+    let c = ebcdic_char(b.byte(i))
+    if c < 128 {
+      out.push(c)
+    } else {
+      # Unicode 128 to 255 takes two bytes in UTF-8.
+      out.push(0xC0 | (c >> 6))
+      out.push(0x80 | (c & 0x3F))
+    }
+  }
+  String.from_bytes(out) ?? ""
+}
+
+# Text as EBCDIC bytes; none if a character isn't in code page 037 (only
+# Unicode 0 to 255 is: `é` is, `€` isn't).
+fn to_ebcdic(text: String) -> Bytes? {
+  var out: List[Int] = []
+  var i = 0
+  while i < text.len() {
+    let b = text.byte(i)
+    if b < 128 {
+      out.push(ebcdic_byte(b))
+      i++
+    } else if b == 0xC2 or b == 0xC3 {
+      # Unicode 128 to 255: two bytes in UTF-8, starting C2 or C3.
+      out.push(ebcdic_byte(((b & 0x1F) << 6) | (text.byte(i + 1) & 0x3F)))
+      i += 2
+    } else {
+      return none
+    }
+  }
+  Bytes.from_list(out)
+}
+
+# ------------------------------------------------------------ packed decimal (COMP-3)
+
+# Whether `size` bytes at `at` hold a valid packed decimal: digits 0-9,
+# then a sign half-byte (A, C, E or F for +, B or D for -).
+fn packed_ok(b: Bytes, at: Int, size: Int) -> Bool {
+  if size < 1 or at < 0 or at + size > b.len() {
+    return false
+  }
+  let last = at + size - 1
+  for i in at..last {
+    let x = b.byte(i)
+    if x >> 4 > 9 or x & 15 > 9 {
+      return false
+    }
+  }
+  let x = b.byte(last)
+  x >> 4 <= 9 and x & 15 >= 10
+}
+
+# The packed decimal (COMP-3) of `size` bytes at `at`, as a whole number:
+# two digits a byte, the last half-byte the sign. A `PIC S9(7)V99 COMP-3`
+# of 12345.67 is 1234567 here; `number` puts the decimal point back.
+# Stops the program on bad data, as a mainframe would.
+fn packed(b: Bytes, at: Int, size: Int) -> Int {
+  if size < 1 or size > 10 {
+    panic("a packed decimal has 1 to 10 bytes (up to 19 digits)")
+  }
+  var n = 0
+  let last = at + size - 1
+  for i in at..last {
+    let x = b.byte(i)
+    let hi = x >> 4
+    let lo = x & 15
+    if hi > 9 or lo > 9 {
+      panic("bad packed decimal: a digit isn't 0-9 (find the record with cobol.packed_ok)")
+    }
+    n = n * 100 + hi * 10 + lo
+  }
+  let x = b.byte(last)
+  let sign = x & 15
+  if x >> 4 > 9 or sign < 10 {
+    panic("bad packed decimal: the last half-byte must be a sign, A-F (find the record with cobol.packed_ok)")
+  }
+  n = n * 10 + (x >> 4)
+  sign == 13 or sign == 11 ? -n : n
+}
+
+# `value` as a packed decimal of `size` bytes (sign C or D); none if it
+# needs more than the 2 * size - 1 digits there are room for.
+fn to_packed(value: Int, size: Int) -> Bytes? {
+  if size < 1 or size > 10 {
+    return none
+  }
+  var digits = List.filled(2 * size - 1, 0)
+  var n = value
+  var i = digits.len() - 1
+  while i >= 0 {
+    let d = n % 10
+    digits[i] = d < 0 ? -d : d
+    n = n / 10
+    i--
+  }
+  if n != 0 {
+    return none
+  }
+  var out = List.filled(size, 0)
+  for k in 0..size - 1 {
+    out[k] = (digits[2 * k] << 4) | digits[2 * k + 1]
+  }
+  out[size - 1] = (digits[2 * size - 2] << 4) | (value < 0 ? 13 : 12)
+  Bytes.from_list(out)
+}
+
+# ------------------------------------------------------------ binary (COMP)
+
+# A signed big-endian binary number (COMP, COMP-4, COMP-5, BINARY) of
+# `size` bytes at `at`: 2 bytes for up to 4 digits, 4 for 9, 8 for 18.
+fn binary(b: Bytes, at: Int, size: Int) -> Int {
+  if size < 1 or size > 8 {
+    panic("a binary number has 1 to 8 bytes")
+  }
+  var n = 0
+  for i in at..at + size {
+    n = (n << 8) | b.byte(i)
+  }
+  if size < 8 and b.byte(at) >= 128 {
+    n -= 1 << (8 * size)
+  }
+  n
+}
+
+# An unsigned big-endian binary number (a `PIC 9(n) COMP` without `S`).
+fn unsigned(b: Bytes, at: Int, size: Int) -> Int {
+  if size < 1 or size > 8 {
+    panic("a binary number has 1 to 8 bytes")
+  }
+  if size == 8 and b.byte(at) >= 128 {
+    panic("an 8-byte unsigned binary number is too big for an Int: its first bit is set")
+  }
+  var n = 0
+  for i in at..at + size {
+    n = (n << 8) | b.byte(i)
+  }
+  n
+}
+
+# `value` as a signed big-endian binary number of `size` bytes; none if
+# it doesn't fit.
+fn to_binary(value: Int, size: Int) -> Bytes? {
+  if size < 1 or size > 8 {
+    return none
+  }
+  if size < 8 {
+    let half = 1 << (8 * size - 1)
+    if value < -half or value >= half {
+      return none
+    }
+  }
+  var out = List.filled(size, 0)
+  var n = value
+  var i = size - 1
+  while i >= 0 {
+    out[i] = n & 255
+    n = n >> 8
+    i--
+  }
+  Bytes.from_list(out)
+}
+
+# ------------------------------------------------------------ zoned decimal (DISPLAY)
+
+# Whether `size` bytes at `at` hold a valid zoned decimal: EBCDIC digits
+# F0-F9, the last one's zone a sign (C or F for +, D for -).
+fn zoned_ok(b: Bytes, at: Int, size: Int) -> Bool {
+  if size < 1 or at < 0 or at + size > b.len() {
+    return false
+  }
+  let last = at + size - 1
+  for i in at..last {
+    let x = b.byte(i)
+    if x >> 4 != 15 or x & 15 > 9 {
+      return false
+    }
+  }
+  let x = b.byte(last)
+  let zone = x >> 4
+  (zone == 15 or zone == 12 or zone == 13) and x & 15 <= 9
+}
+
+# The zoned decimal (a `PIC S9(n)` in DISPLAY) of `size` bytes at `at`:
+# one EBCDIC digit a byte, the sign in the last byte's zone (D negative).
+fn zoned(b: Bytes, at: Int, size: Int) -> Int {
+  if not zoned_ok(b, at, size) {
+    panic("bad zoned decimal: each byte must be an EBCDIC digit, F0-F9, the last one's zone a sign (find the record with cobol.zoned_ok)")
+  }
+  var n = 0
+  for i in at..at + size {
+    n = n * 10 + (b.byte(i) & 15)
+  }
+  b.byte(at + size - 1) >> 4 == 13 ? -n : n
+}
+
+# ------------------------------------------------------------ amounts
+
+# A whole number with `scale` digits after the decimal point, as a
+# Decimal: `amount(1234567, 2)` is 12345.67.
+fn amount(n: Int, scale: Int) -> Decimal {
+  var unit = 1
+  for _ in 0..scale {
+    unit *= 10
+  }
+  n.to_decimal() / unit.to_decimal()
+}
+
+# ------------------------------------------------------------ copybooks
+
+# How a field's bytes hold its value.
+enum Usage {
+  Display
+  Packed
+  Binary
+}
+
+# One field of a record, with a picture (`PIC`): groups aren't fields.
+type Field {
+  name: String
+  offset: Int
+  size: Int
+  numeric: Bool
+  usage: Usage
+  digits: Int
+  scale: Int
+  signed: Bool
+}
+
+# A record's layout: its fields in order (FILLER left out) and its size.
+type Layout {
+  fields: List[Field]
+  size: Int
+}
+
+# A field by name (as written in the copybook, any case).
+fn field(l: Layout, name: String) -> Field! {
+  let want = name.upper()
+  for f in l.fields {
+    if f.name == want {
+      return f
+    }
+  }
+  error("the copybook has no field `{name}`; its fields: {field_names(l)}")
+}
+
+fn field_names(l: Layout) -> String {
+  var all: List[String] = []
+  for f in l.fields {
+    all.push(f.name)
+  }
+  all.join(", ")
+}
+
+# A text field: EBCDIC to text, without the spaces that pad it.
+fn text(rec: Bytes, f: Field) -> String {
+  var end = f.offset + f.size
+  while end > f.offset and rec.byte(end - 1) == 0x40 {
+    end--
+  }
+  from_ebcdic(rec.slice(f.offset, end))
+}
+
+# A number field's digits as a whole number, ignoring its decimal point:
+# a `PIC S9(5)V99` of 123.45 gives 12345.
+fn integer(rec: Bytes, f: Field) -> Int {
+  if not f.numeric {
+    panic("field {f.name} is text, not a number: read it with `cobol.text`")
+  }
+  match f.usage {
+    Packed -> packed(rec, f.offset, f.size)
+    Binary -> f.signed ? binary(rec, f.offset, f.size) : unsigned(rec, f.offset, f.size)
+    Display -> zoned(rec, f.offset, f.size)
+  }
+}
+
+# A number field's exact value, decimal point included.
+fn number(rec: Bytes, f: Field) -> Decimal {
+  amount(integer(rec, f), f.scale)
+}
+
+# A copybook's text without comments, sequence numbers (columns 1-6) and
+# the identification area (after column 72). It is fixed format when every
+# line starts with 6 digits or spaces (the sequence area), as on a
+# mainframe; otherwise free format, where `*>` starts a comment.
+fn copybook_code(text: String) -> String {
+  let lines = text.replace("\r", "").replace("\t", " ").split("\n")
+  var fixed = true
+  for line in lines {
+    if line.trim() != "" and not (line.len() > 6 and sequence_area(line)) {
+      fixed = false
+    }
+  }
+  var parts: List[String] = []
+  for line in lines {
+    if fixed {
+      # Column 7: `*` or `/` makes the line a comment.
+      if line.len() <= 6 or line.byte(6) == 42 or line.byte(6) == 47 {
+        continue
+      }
+      parts.push(line.slice(7, line.len() < 72 ? line.len() : 72))
+    } else if not line.trim().starts_with("*>") {
+      parts.push(line)
+    }
+  }
+  parts.join(" ")
+}
+
+fn sequence_area(line: String) -> Bool {
+  for i in 0..6 {
+    let c = line.byte(i)
+    if c != 32 and (c < 48 or c > 57) {
+      return false
+    }
+  }
+  true
+}
+
+# A picture's shape: positions, digits after `V`, and whether it is a
+# signed number or text.
+type Picture {
+  digits: Int
+  scale: Int
+  signed: Bool
+  numeric: Bool
+  chars: Int
+}
+
+fn picture(pic: String, entry: String) -> Picture! {
+  var digits = 0
+  var scale = 0
+  var chars = 0
+  var signed = false
+  var text = false
+  var after_v = false
+  var i = 0
+  let p = pic.upper()
+  while i < p.len() {
+    let c = p.byte(i)
+    var count = 1
+    if i + 1 < p.len() and p.byte(i + 1) == 40 {
+      let close = match p.slice(i + 1, p.len()).find(")") {
+        some(at) -> i + 1 + at
+        none -> return error("copybook entry `{entry}`: `(` without `)` in PIC {pic}")
+      }
+      count = p.slice(i + 2, close).to_int() ?? 0
+      if count < 1 {
+        return error("copybook entry `{entry}`: bad repeat count in PIC {pic}")
+      }
+      i = close + 1
+    } else {
+      i++
+    }
+    if c == 83 {
+      signed = true
+    } else if c == 86 {
+      after_v = true
+    } else if c == 57 {
+      digits += count
+      chars += count
+      if after_v {
+        scale += count
+      }
+    } else if c == 88 or c == 65 {
+      text = true
+      chars += count
+    } else {
+      return error("copybook entry `{entry}`: PIC {pic} uses `{p.slice(i - 1, i)}`; this reader knows S, 9, V, X and A")
+    }
+  }
+  if chars == 0 {
+    return error("copybook entry `{entry}`: PIC {pic} has no positions")
+  }
+  Picture(digits, scale, signed, not text, chars)
+}
+
+# The size in bytes of a number with `digits` digits.
+fn binary_size(digits: Int) -> Int {
+  digits <= 4 ? 2 : digits <= 9 ? 4 : 8
+}
+
+# Reads a copybook: the level numbers, names, pictures (`PIC`) and usages
+# (`COMP-3`, `COMP`, `DISPLAY`) of a record. Fixed format (sequence numbers
+# in columns 1-6, `*` comments in column 7) and free format (`*>`) both work.
+# `OCCURS` and `REDEFINES` aren't supported yet: they give an error.
+fn copybook(text: String) -> Layout! {
+  var fields: List[Field] = []
+  var offset = 0
+  for raw in copybook_code(text).split(". ") {
+    let entry = raw.trim().replace(".", " ").trim()
+    if entry == "" {
+      continue
+    }
+    let words = filter_words(entry.split(" "))
+    let level = words[0].to_int() ?? -1
+    if level < 1 or level > 88 {
+      return error("copybook entry `{entry}` must start with a level number (01 to 49)")
+    }
+    if level == 88 or level == 66 or words.len() < 2 {
+      continue
+    }
+    let named = words[1].upper() != "PIC" and words[1].upper() != "PICTURE"
+    let name = named ? words[1].upper() : "FILLER"
+    var pic = ""
+    var usage = Display
+    var k = named ? 2 : 1
+    while k < words.len() {
+      let w = words[k].upper()
+      if w == "PIC" or w == "PICTURE" {
+        k++
+        if k < words.len() and words[k].upper() == "IS" {
+          k++
+        }
+        if k >= words.len() {
+          return error("copybook entry `{entry}`: PIC needs a picture, like PIC X(10)")
+        }
+        pic = words[k]
+      } else if w == "COMP-3" or w == "COMPUTATIONAL-3" or w == "PACKED-DECIMAL" {
+        usage = Packed
+      } else if w == "COMP" or w == "COMP-4" or w == "COMP-5" or w == "BINARY" or w == "COMPUTATIONAL" or w == "COMPUTATIONAL-4" or w == "COMPUTATIONAL-5" {
+        usage = Binary
+      } else if w == "OCCURS" or w == "REDEFINES" or w == "COMP-1" or w == "COMP-2" or w == "SIGN" {
+        return error("copybook entry `{entry}`: {w} isn't supported yet")
+      } else if w == "VALUE" or w == "VALUES" {
+        break
+      }
+      k++
+    }
+    if pic == "" {
+      continue
+    }
+    let p = picture(pic, entry)?
+    if not p.numeric and not is_display(usage) {
+      return error("copybook entry `{entry}`: a text field (PIC {pic}) can only be DISPLAY")
+    }
+    let size = match usage {
+      Display -> p.chars
+      Packed -> p.digits / 2 + 1
+      Binary -> binary_size(p.digits)
+    }
+    if p.numeric and p.digits > 18 {
+      return error("copybook entry `{entry}`: {p.digits} digits is more than the 18 an Int holds")
+    }
+    if name != "FILLER" {
+      fields.push(Field(name, offset, size, p.numeric, usage, p.digits, p.scale, p.signed))
+    }
+    offset += size
+  }
+  if fields.len() == 0 {
+    return error("the copybook has no fields with a picture (PIC)")
+  }
+  Layout(fields, offset)
+}
+
+fn is_display(u: Usage) -> Bool {
+  match u {
+    Display -> true
+    _ -> false
+  }
+}
+
+# The words of a line, without the empty ones that repeated spaces leave.
+fn filter_words(words: List[String]) -> List[String] {
+  var out: List[String] = []
+  for w in words {
+    if w != "" {
+      out.push(w)
+    }
+  }
+  out
+}
