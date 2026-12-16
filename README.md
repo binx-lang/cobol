@@ -92,7 +92,7 @@ For a known layout, or the fastest loops, read the bytes yourself: `at` is where
 
 ## Speed
 
-On a 2 GB file of 21.5 million records like the copybook above (EBCDIC text, `COMP-3` balances, big-endian counts), totalling every record takes 0.33 s in BinX with this package and every check on, and 10.84 s in GnuCOBOL (33 times longer), on an Apple M1, with the same totals. Hand-written C takes 0.25 s, Rust 0.24 s; BinX tuned like Rust (`bench/totals_tuned.bx`: field positions in the code and `@unchecked(overflow)` on one function) takes 0.26 s, and with `--unchecked` 0.25 s. On all 8 cores (`bench/totals_cores.bx`) it takes 0.09 s. See `bench/` here and [bench/cobol](https://github.com/binx-lang/compiler/tree/master/bench/cobol) in the compiler.
+On a 2 GB file of 21.5 million records like the copybook above (EBCDIC text, `COMP-3` balances, big-endian counts), totalling every record takes 0.32 s in BinX with this package and every check on, and 10.84 s in GnuCOBOL (34 times longer), on an Apple M1, with the same totals. Hand-written C takes 0.25 s, Rust 0.24 s; BinX tuned like Rust (`bench/totals_tuned.bx`: field positions in the code and `@unchecked(overflow)` on one function, bounds still checked) takes 0.25 s. On all 8 cores (`bench/totals_cores.bx`) it takes 0.09 s. See `bench/` here and [bench/cobol](https://github.com/binx-lang/compiler/tree/master/bench/cobol) in the compiler.
 
 ## Tests
 
