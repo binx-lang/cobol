@@ -127,12 +127,16 @@ fn test_binary_signed_big_endian() {
   assert_eq(cobol.binary(b, 4, 4), 2147483647)
   assert_eq(cobol.binary(b, 8, 8), -9223372036854775807 - 1)
   assert_eq(cobol.binary(b, 2, 1), -1)
+  assert_eq(cobol.binary(b, 1, 3), 851966)
+  assert_eq(cobol.binary(b, 2, 3), -385)
 }
 
 fn test_unsigned_big_endian() {
   let b = bytes([0xFF, 0xFE, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
   assert_eq(cobol.unsigned(b, 0, 2), 65534)
   assert_eq(cobol.unsigned(b, 2, 8), 9223372036854775807)
+  assert_eq(cobol.unsigned(b, 0, 4), 4294868991)
+  assert_eq(cobol.unsigned(b, 0, 3), 16776831)
 }
 
 # test-panic: an 8-byte unsigned binary number is too big for an Int

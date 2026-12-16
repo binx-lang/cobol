@@ -1,0 +1,72 @@
+# The benchmark job, tuned: what the Rust and C versions do, done the BinX
+# way, one setting at a time (compare with totals.bx, the default).
+#
+#   - The field positions are written in the code, as Rust and C have them
+#     (totals.bx reads them from the copybook while running).
+#   - `@unchecked(overflow)` on the loop's function: no overflow checks, as
+#     in Rust's release builds. Bounds checks stay on, as in Rust.
+#
+# Everything else is the same program. `binx build` prints the setting, and
+# `binx test` checks this code with every check on too.
+#
+#   binx build totals_tuned.bx -o tuned && ./tuned cobol_benchmark.dat
+
+import cobol
+import fs
+import os
+
+# The record: 100 bytes. CUST-ID 0-9, BALANCE 10-17 (COMP-3, 8 bytes),
+# TX-COUNT 18-21 (COMP, 4 bytes), REC-TYPE 22, PAYLOAD 23-99.
+@unchecked(overflow)
+fn totals(path: String) -> ! {
+  let size = 100
+  let a = cobol.ebcdic_byte(65)
+  var records = 0
+  var cents = 0
+  var negative = 0
+  var tx_count = 0
+  var type_a = 0
+  let f = fs.open(path)?
+  while true {
+    let b = match f.read_block(size * 10000)? {
+      some(b) -> b
+      none -> break
+    }
+    var at = 0
+    while at + size <= b.len() {
+      let c = cobol.packed(b, at + 10, 8)
+      cents += c
+      if c < 0 {
+        negative++
+      }
+      tx_count += b.int32_be(at + 18)
+      if b.byte(at + 22) == a {
+        type_a++
+      }
+      records++
+      at += size
+    }
+  }
+  f.close()?
+  print("records {records}")
+  print("balance_cents {cents}")
+  print("negative {negative}")
+  print("tx_count {tx_count}")
+  print("type_a {type_a}")
+  print("type_b {records - type_a}")
+}
+
+fn main() {
+  let args = os.args()
+  if args.len() < 1 {
+    print("usage: totals_tuned <file>")
+    os.exit(2)
+  }
+  match totals(args[0]) {
+    ok -> {}
+    err(e) -> {
+      print("error: {e.message}")
+      os.exit(1)
+    }
+  }
+}

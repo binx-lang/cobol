@@ -164,11 +164,21 @@ fn binary(b: Bytes, at: Int, size: Int) -> Int {
   if size < 1 or size > 8 {
     panic("a binary number has 1 to 8 bytes")
   }
+  # COBOL's usual sizes are one read each (2, 4 or 8 bytes).
+  if size == 2 {
+    return b.int16_be(at)
+  }
+  if size == 4 {
+    return b.int32_be(at)
+  }
+  if size == 8 {
+    return b.int64_be(at)
+  }
   var n = 0
   for i in at..at + size {
     n = (n << 8) | b.byte(i)
   }
-  if size < 8 and b.byte(at) >= 128 {
+  if b.byte(at) >= 128 {
     n -= 1 << (8 * size)
   }
   n
@@ -181,6 +191,15 @@ fn unsigned(b: Bytes, at: Int, size: Int) -> Int {
   }
   if size == 8 and b.byte(at) >= 128 {
     panic("an 8-byte unsigned binary number is too big for an Int: its first bit is set")
+  }
+  if size == 2 {
+    return b.uint16_be(at)
+  }
+  if size == 4 {
+    return b.uint32_be(at)
+  }
+  if size == 8 {
+    return b.int64_be(at)
   }
   var n = 0
   for i in at..at + size {
