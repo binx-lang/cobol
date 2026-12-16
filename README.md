@@ -90,7 +90,7 @@ For a known layout, or the fastest loops, read the bytes yourself: `at` is where
 
 ## Speed
 
-On a 2 GB file of 21.5 million records like the copybook above (EBCDIC text, `COMP-3` balances, big-endian counts), totalling every record takes 0.52 s in BinX with this package and 11.41 s in GnuCOBOL (22 times longer), on an Apple M1, with the same totals. Hand-written C takes 0.26 s. See `bench/` here and [bench/cobol](https://github.com/binx-lang/compiler/tree/master/bench/cobol) in the compiler.
+On a 2 GB file of 21.5 million records like the copybook above (EBCDIC text, `COMP-3` balances, big-endian counts), totalling every record takes 0.37 s in BinX with this package and 10.84 s in GnuCOBOL (29 times longer), on an Apple M1, with the same totals. Hand-written C takes 0.26 s, and BinX with `--unchecked` 0.28 s. See `bench/` here and [bench/cobol](https://github.com/binx-lang/compiler/tree/master/bench/cobol) in the compiler.
 
 ## Tests
 

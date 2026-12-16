@@ -108,14 +108,18 @@ fn packed(b: Bytes, at: Int, size: Int) -> Int {
   }
   var n = 0
   let last = at + size - 1
-  for i in at..last {
-    let x = b.byte(i)
-    let hi = x >> 4
-    let lo = x & 15
-    if hi > 9 or lo > 9 {
-      panic("bad packed decimal: a digit isn't 0-9 (find the record with cobol.packed_ok)")
+  # At most 9 pairs of digits: a fixed count lets the compiler see that
+  # the number can't overflow, so it needs no check.
+  for k in 0..9 {
+    if k < size - 1 {
+      let x = b.byte(at + k)
+      let hi = x >> 4
+      let lo = x & 15
+      if hi > 9 or lo > 9 {
+        panic("bad packed decimal: a digit isn't 0-9 (find the record with cobol.packed_ok)")
+      }
+      n = n * 100 + hi * 10 + lo
     }
-    n = n * 100 + hi * 10 + lo
   }
   let x = b.byte(last)
   let sign = x & 15
