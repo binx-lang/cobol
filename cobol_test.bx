@@ -120,6 +120,33 @@ fn test_to_packed() {
 
 # ------------------------------------------------------------ binary
 
+# Records read in place (`for rec in b.records(size)`): the same values as
+# reading the buffer, each field counted from the start of its record.
+fn test_fields_of_records() {
+  # Two 6-byte records: a 3-byte packed amount, a 2-byte binary count and
+  # a type (EBCDIC A or B).
+  let b = bytes([0x12, 0x34, 0x5C, 0x00, 0x0C, 0xC1, 0x00, 0x99, 0x9D, 0xFF, 0xFE, 0xC2])
+  var total = 0
+  var count = 0
+  var kinds = 0
+  for rec in b.records(6) {
+    total += cobol.packed(rec, 0, 3)
+    count += cobol.binary(rec, 3, 2)
+    kinds = kinds * 256 + cobol.ebcdic_char(rec.byte(5))
+  }
+  assert_eq(total, 12345 - 999)
+  assert_eq(count, 12 - 2)
+  assert_eq(kinds, 65 * 256 + 66)
+}
+
+# A field that runs past its record stops there, even with more bytes after.
+# test-panic: byte index out of bounds: the index is 6, but there are 6 bytes
+fn test_fields_stop_at_the_end_of_the_record() {
+  for rec in bytes(List.filled(12, 0)).records(6) {
+    print(cobol.packed(rec, 4, 3))
+  }
+}
+
 fn test_binary_signed_big_endian() {
   let b = bytes([0x00, 0x0C, 0xFF, 0xFE, 0x7F, 0xFF, 0xFF, 0xFF, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
   assert_eq(cobol.binary(b, 0, 2), 12)

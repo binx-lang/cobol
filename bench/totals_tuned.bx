@@ -32,19 +32,17 @@ fn totals(path: String) -> ! {
       some(b) -> b
       none -> break
     }
-    var at = 0
-    while at + size <= b.len() {
-      let c = cobol.packed(b, at + 10, 8)
+    for rec in b.records(size) {
+      let c = cobol.packed(rec, 10, 8)
       cents += c
       if c < 0 {
         negative++
       }
-      tx_count += b.int32_be(at + 18)
-      if b.byte(at + 22) == a {
+      tx_count += rec.int32_be(18)
+      if rec.byte(22) == a {
         type_a++
       }
       records++
-      at += size
     }
   }
   f.close()?

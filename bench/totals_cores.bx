@@ -59,19 +59,17 @@ fn count(path: String, from: Int, to: Int) -> Part! {
       none -> break
     }
     left -= b.len()
-    var at = 0
-    while at + size <= b.len() {
-      let c = cobol.packed(b, at + bal_at, bal_size)
+    for rec in b.records(size) {
+      let c = cobol.packed(rec, bal_at, bal_size)
       cents += c
       if c < 0 {
         negative++
       }
-      tx_count += cobol.binary(b, at + tx_at, tx_size)
-      if b.byte(at + kind_at) == a {
+      tx_count += cobol.binary(rec, tx_at, tx_size)
+      if rec.byte(kind_at) == a {
         type_a++
       }
       records++
-      at += size
     }
   }
   f.close()?
