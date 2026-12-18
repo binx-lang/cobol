@@ -101,3 +101,7 @@ binx test --coverage
 ```
 
 Every line of the package is run by its tests (100%).
+
+## License
+
+Apache License, Version 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
