@@ -5,7 +5,7 @@ Mainframe data for [BinX](https://github.com/binx-lang/compiler): read and write
 It's plain BinX on top of the standard library: no C code, the same overflow and bounds checks as your own code, and only the functions you call end up in your program.
 
 ```sh
-binx add github.com/binx-lang/cobol
+binx add github.com/binx-packages/cobol
 ```
 
 ```
