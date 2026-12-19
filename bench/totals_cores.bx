@@ -1,14 +1,14 @@
-# The benchmark job on every CPU core: the file is split into one part per
-# core (whole records each), each part is totalled by a process of its
-# own, and the parts' totals are added. Same totals as totals.bx.
-#
-#   binx build totals_cores.bx -o totals_cores && ./totals_cores cobol_benchmark.dat
+// The benchmark job on every CPU core: the file is split into one part per
+// core (whole records each), each part is totalled by a process of its
+// own, and the parts' totals are added. Same totals as totals.bx.
+//
+//   binx build totals_cores.bx -o totals_cores && ./totals_cores cobol_benchmark.dat
 
 import cobol
 import fs
 import os
 
-# The totals of one part of the file; `problem` is "" unless it failed.
+// The totals of one part of the file; `problem` is "" unless it failed.
 type Part {
   records: Int
   cents: Int
@@ -18,7 +18,7 @@ type Part {
   problem: String
 }
 
-# The copybook, as the COBOL program has it.
+// The copybook, as the COBOL program has it.
 fn layout() -> cobol.Layout! {
   let lines = [
     "01  CUSTOMER-RECORD.",
@@ -31,7 +31,7 @@ fn layout() -> cobol.Layout! {
   cobol.copybook(lines.join("\n"))
 }
 
-# Totals the records from byte `from` to byte `to` of the file.
+// Totals the records from byte `from` to byte `to` of the file.
 fn count(path: String, from: Int, to: Int) -> Part! {
   let l = layout()?
   let balance = l.field("BALANCE")?

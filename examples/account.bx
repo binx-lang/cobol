@@ -1,6 +1,6 @@
-# Reads one mainframe record with its copybook and prints every field.
-#
-#   cd examples && binx run account.bx
+// Reads one mainframe record with its copybook and prints every field.
+//
+//   cd examples && binx run account.bx
 
 import cobol
 import fs

@@ -1,22 +1,22 @@
-# The benchmark job, tuned: what the Rust and C versions do, done the BinX
-# way, one setting at a time (compare with totals.bx, the default).
-#
-#   - The field positions are written in the code, as Rust and C have them
-#     (totals.bx reads them from the copybook while running).
-#   - `@unchecked(overflow)` on the loop's function: no overflow checks, as
-#     in Rust's release builds. Bounds checks stay on, as in Rust.
-#
-# Everything else is the same program. `binx build` prints the setting, and
-# `binx test` checks this code with every check on too.
-#
-#   binx build totals_tuned.bx -o tuned && ./tuned cobol_benchmark.dat
+// The benchmark job, tuned: what the Rust and C versions do, done the BinX
+// way, one setting at a time (compare with totals.bx, the default).
+//
+//   - The field positions are written in the code, as Rust and C have them
+//     (totals.bx reads them from the copybook while running).
+//   - `@unchecked(overflow)` on the loop's function: no overflow checks, as
+//     in Rust's release builds. Bounds checks stay on, as in Rust.
+//
+// Everything else is the same program. `binx build` prints the setting, and
+// `binx test` checks this code with every check on too.
+//
+//   binx build totals_tuned.bx -o tuned && ./tuned cobol_benchmark.dat
 
 import cobol
 import fs
 import os
 
-# The record: 100 bytes. CUST-ID 0-9, BALANCE 10-17 (COMP-3, 8 bytes),
-# TX-COUNT 18-21 (COMP, 4 bytes), REC-TYPE 22, PAYLOAD 23-99.
+// The record: 100 bytes. CUST-ID 0-9, BALANCE 10-17 (COMP-3, 8 bytes),
+// TX-COUNT 18-21 (COMP, 4 bytes), REC-TYPE 22, PAYLOAD 23-99.
 @unchecked(overflow)
 fn totals(path: String) -> ! {
   let size = 100

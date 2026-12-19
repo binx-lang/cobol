@@ -29,7 +29,7 @@ fn report(path: String) -> ! {
       some(r) -> r
       none -> break
     }
-    print("{cobol.text(rec, name)}: {cobol.number(rec, balance)}")    # Émile Tremblay: -123.45
+    print("{cobol.text(rec, name)}: {cobol.number(rec, balance)}")    // Émile Tremblay: -123.45
   }
   f.close()?
 }

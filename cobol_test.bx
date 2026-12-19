@@ -27,7 +27,7 @@ fn copybook_error(text: String) -> String {
   }
 }
 
-# ------------------------------------------------------------ EBCDIC
+// ------------------------------------------------------------ EBCDIC
 
 fn test_ebcdic_text_both_ways() {
   let b = cobol.to_ebcdic("CUST123456 Montréal, Québec!") ?? "".to_bytes()
@@ -52,17 +52,17 @@ fn test_characters_outside_code_page_037() {
   assert(missing(cobol.to_ebcdic("✓")), "three-byte characters aren't either")
 }
 
-# test-panic: not a byte: a byte is 0 to 255
+// test-panic: not a byte: a byte is 0 to 255
 fn test_ebcdic_char_needs_a_byte() {
   print(cobol.ebcdic_char(256))
 }
 
-# test-panic: code page 037 holds only the characters Unicode 0 to 255
+// test-panic: code page 037 holds only the characters Unicode 0 to 255
 fn test_ebcdic_byte_needs_a_latin1_character() {
   print(cobol.ebcdic_byte(-1))
 }
 
-# ------------------------------------------------------------ packed decimal
+// ------------------------------------------------------------ packed decimal
 
 fn test_packed_reads_sign_and_digits() {
   let b = bytes([0x00, 0x00, 0x00, 0x00, 0x00, 0x12, 0x34, 0x5C, 0x12, 0x34, 0x5D, 0x7F, 0x9B])
@@ -73,7 +73,7 @@ fn test_packed_reads_sign_and_digits() {
 }
 
 fn test_packed_largest() {
-  # 19 digits: the first is 0, so the value fits in an Int.
+  // 19 digits: the first is 0, so the value fits in an Int.
   let b = bytes([0x09, 0x99, 0x99, 0x99, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9D])
   assert_eq(cobol.packed(b, 0, 10), -999999999999999999)
 }
@@ -90,17 +90,17 @@ fn test_packed_ok_checks_digits_sign_and_range() {
   assert(not cobol.packed_ok(good, 1, 2), "past the end")
 }
 
-# test-panic: bad packed decimal: a digit isn't 0-9
+// test-panic: bad packed decimal: a digit isn't 0-9
 fn test_packed_stops_on_a_bad_digit() {
   print(cobol.packed(bytes([0x1A, 0x3C]), 0, 2))
 }
 
-# test-panic: bad packed decimal: the last half-byte must be a sign, A-F
+// test-panic: bad packed decimal: the last half-byte must be a sign, A-F
 fn test_packed_stops_without_a_sign() {
   print(cobol.packed(bytes([0x12, 0x34]), 0, 2))
 }
 
-# test-panic: a packed decimal has 1 to 10 bytes (up to 19 digits)
+// test-panic: a packed decimal has 1 to 10 bytes (up to 19 digits)
 fn test_packed_size_is_limited() {
   print(cobol.packed(bytes(List.filled(11, 0)), 0, 11))
 }
@@ -118,13 +118,13 @@ fn test_to_packed() {
   assert_eq(cobol.packed(b, 0, 6), -9876543210)
 }
 
-# ------------------------------------------------------------ binary
+// ------------------------------------------------------------ binary
 
-# Records read in place (`for rec in b.records(size)`): the same values as
-# reading the buffer, each field counted from the start of its record.
+// Records read in place (`for rec in b.records(size)`): the same values as
+// reading the buffer, each field counted from the start of its record.
 fn test_fields_of_records() {
-  # Two 6-byte records: a 3-byte packed amount, a 2-byte binary count and
-  # a type (EBCDIC A or B).
+  // Two 6-byte records: a 3-byte packed amount, a 2-byte binary count and
+  // a type (EBCDIC A or B).
   let b = bytes([0x12, 0x34, 0x5C, 0x00, 0x0C, 0xC1, 0x00, 0x99, 0x9D, 0xFF, 0xFE, 0xC2])
   var total = 0
   var count = 0
@@ -139,8 +139,8 @@ fn test_fields_of_records() {
   assert_eq(kinds, 65 * 256 + 66)
 }
 
-# A field that runs past its record stops there, even with more bytes after.
-# test-panic: byte index out of bounds: the index is 6, but there are 6 bytes
+// A field that runs past its record stops there, even with more bytes after.
+// test-panic: byte index out of bounds: the index is 6, but there are 6 bytes
 fn test_fields_stop_at_the_end_of_the_record() {
   for rec in bytes(List.filled(12, 0)).records(6) {
     print(cobol.packed(rec, 4, 3))
@@ -166,18 +166,18 @@ fn test_unsigned_big_endian() {
   assert_eq(cobol.unsigned(b, 0, 3), 16776831)
 }
 
-# test-panic: an 8-byte unsigned binary number is too big for an Int
+// test-panic: an 8-byte unsigned binary number is too big for an Int
 fn test_unsigned_8_bytes_must_fit() {
   let b = bytes([0xFF, 0xFE, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
   print(cobol.unsigned(b, 0, 8))
 }
 
-# test-panic: a binary number has 1 to 8 bytes
+// test-panic: a binary number has 1 to 8 bytes
 fn test_binary_size_is_limited() {
   print(cobol.binary(bytes(List.filled(9, 0)), 0, 9))
 }
 
-# test-panic: a binary number has 1 to 8 bytes
+// test-panic: a binary number has 1 to 8 bytes
 fn test_unsigned_size_is_limited() {
   print(cobol.unsigned(bytes([1]), 0, 0))
 }
@@ -195,7 +195,7 @@ fn test_to_binary() {
   assert_eq(cobol.binary(b, 0, 4), 300000000)
 }
 
-# ------------------------------------------------------------ zoned decimal
+// ------------------------------------------------------------ zoned decimal
 
 fn test_zoned() {
   let b = bytes([0xF0, 0xF4, 0xF2, 0xF1, 0xD5, 0xF1, 0xC5])
@@ -215,17 +215,17 @@ fn test_zoned_ok() {
   assert(not cobol.zoned_ok(bytes([0xF1]), 0, 2), "past the end")
 }
 
-# test-panic: bad zoned decimal: each byte must be an EBCDIC digit
+// test-panic: bad zoned decimal: each byte must be an EBCDIC digit
 fn test_zoned_stops_on_bad_data() {
   print(cobol.zoned(bytes([0xC1, 0xF2]), 0, 2))
 }
 
-# test-panic: bad zoned decimal: each byte must be an EBCDIC digit
+// test-panic: bad zoned decimal: each byte must be an EBCDIC digit
 fn test_zoned_stops_outside_the_record() {
   print(cobol.zoned(bytes([0xF1]), 1, 2))
 }
 
-# ------------------------------------------------------------ amounts
+// ------------------------------------------------------------ amounts
 
 fn test_amount() {
   assert_eq(cobol.amount(1234567, 2), 12345.67)
@@ -233,7 +233,7 @@ fn test_amount() {
   assert_eq(cobol.amount(42, 0), 42.to_decimal())
 }
 
-# ------------------------------------------------------------ copybooks
+// ------------------------------------------------------------ copybooks
 
 fn test_fixed_format_copybook() {
   let l = cobol.copybook(fs.read("testdata/customer.cpy") ?? "") ?? cobol.Layout([], 0)
@@ -295,7 +295,7 @@ fn test_unknown_field_lists_the_fields() {
   }
 }
 
-# test-panic: field LAST-NAME is text, not a number: read it with `cobol.text`
+// test-panic: field LAST-NAME is text, not a number: read it with `cobol.text`
 fn test_integer_of_a_text_field() {
   let l = mixed()
   print(cobol.integer(account(), l.field("LAST-NAME") ?? l.fields[0]))
@@ -329,7 +329,7 @@ fn test_copybook_sizes_and_clauses() {
 }
 
 fn test_fixed_format_comments_and_columns() {
-  # Columns 73 and on are the identification area, not code.
+  // Columns 73 and on are the identification area, not code.
   let text = "000100* a comment\n000200/ a page break\n000300 01 R.\n000400     05 A PIC X(2)." + repeat_text(" ", 50) + "IDENTIFY\n\n"
   let l = cobol.copybook(text) ?? cobol.Layout([], 0)
   assert_eq(l.size, 2)
