@@ -283,6 +283,13 @@ enum Usage {
   Display
   Packed
   Binary
+
+  fn is_display(self) -> Bool {
+    match self {
+      Display -> true
+      _ -> false
+    }
+  }
 }
 
 // One field of a record, with a picture (`PIC`): groups aren't fields.
@@ -301,25 +308,25 @@ type Field {
 type Layout {
   fields: List[Field]
   size: Int
-}
 
-// A field by name (as written in the copybook, any case).
-fn field(l: Layout, name: String) -> Field! {
-  let want = name.upper()
-  for f in l.fields {
-    if f.name == want {
-      return f
+  // A field by name (as written in the copybook, any case).
+  fn field(self, name: String) -> Field! {
+    let want = name.upper()
+    for f in self.fields {
+      if f.name == want {
+        return f
+      }
     }
+    error("the copybook has no field `{name}`; its fields: {self.field_names()}")
   }
-  error("the copybook has no field `{name}`; its fields: {field_names(l)}")
-}
 
-fn field_names(l: Layout) -> String {
-  var all: List[String] = []
-  for f in l.fields {
-    all.push(f.name)
+  fn field_names(self) -> String {
+    var all: List[String] = []
+    for f in self.fields {
+      all.push(f.name)
+    }
+    all.join(", ")
   }
-  all.join(", ")
 }
 
 // A text field: EBCDIC to text, without the spaces that pad it.
@@ -500,7 +507,7 @@ fn copybook(text: String) -> Layout! {
       continue
     }
     let p = picture(pic, entry)?
-    if not p.numeric and not is_display(usage) {
+    if not p.numeric and not usage.is_display() {
       return error("copybook entry `{entry}`: a text field (PIC {pic}) can only be DISPLAY")
     }
     let size = match usage {
@@ -520,13 +527,6 @@ fn copybook(text: String) -> Layout! {
     return error("the copybook has no fields with a picture (PIC)")
   }
   Layout(fields, offset)
-}
-
-fn is_display(u: Usage) -> Bool {
-  match u {
-    Display -> true
-    _ -> false
-  }
 }
 
 // The words of a line, without the empty ones that repeated spaces leave.

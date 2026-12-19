@@ -276,7 +276,7 @@ fn test_free_format_copybook_with_every_usage() {
 
 fn test_text_of_an_all_space_field() {
   let l = mixed()
-  let rec = cobol.to_ebcdic(" ".repeat_text(40)) ?? "".to_bytes()
+  let rec = cobol.to_ebcdic(repeat_text(" ", 40)) ?? "".to_bytes()
   assert_eq(cobol.text(rec, l.field("LAST-NAME") ?? l.fields[0]), "")
 }
 
